@@ -7,12 +7,20 @@ import {
 } from "discord.js";
 import type { PlaybackService } from "../application/playbackService.js";
 import { UserFacingError } from "../application/errors.js";
+import { logError, logInfo } from "../logging.js";
 
 export function createInteractionHandler(playbackService: PlaybackService) {
   return async (interaction: Interaction): Promise<void> => {
     if (!interaction.isChatInputCommand()) {
       return;
     }
+
+    logInfo("interaction", "received command", {
+      command: interaction.commandName,
+      guildId: interaction.guildId,
+      channelId: interaction.channelId,
+      userId: interaction.user.id
+    });
 
     try {
       switch (interaction.commandName) {
@@ -54,6 +62,12 @@ async function handleJoin(interaction: ChatInputCommandInteraction, playbackServ
     throw new UserFacingError("Join a voice channel before using /join.");
   }
 
+  logInfo("interaction", "joining voice channel", {
+    guildId: interaction.guildId,
+    voiceChannelId: channel.id,
+    voiceChannelName: channel.name
+  });
+
   await playbackService.join({
     guildId: interaction.guildId,
     channelId: channel.id,
@@ -66,6 +80,9 @@ async function handleJoin(interaction: ChatInputCommandInteraction, playbackServ
 }
 
 async function handleList(interaction: ChatInputCommandInteraction, playbackService: PlaybackService) {
+  logInfo("interaction", "listing audio entries", {
+    guildId: interaction.guildId
+  });
   const entries = await playbackService.listAudio();
   const content =
     entries.length === 0
@@ -81,6 +98,11 @@ async function handlePlay(interaction: ChatInputCommandInteraction, playbackServ
   ensureGuildInteraction(interaction);
   const audioName = interaction.options.getString("name", true);
 
+  logInfo("interaction", "play requested", {
+    guildId: interaction.guildId,
+    audioName
+  });
+
   await playbackService.play({
     guildId: interaction.guildId,
     requestedByChannelId: interaction.channelId,
@@ -94,6 +116,9 @@ async function handlePlay(interaction: ChatInputCommandInteraction, playbackServ
 
 async function handleStop(interaction: ChatInputCommandInteraction, playbackService: PlaybackService) {
   ensureGuildInteraction(interaction);
+  logInfo("interaction", "stop requested", {
+    guildId: interaction.guildId
+  });
   await playbackService.stop(interaction.guildId);
 
   await interaction.editReply({
@@ -103,6 +128,9 @@ async function handleStop(interaction: ChatInputCommandInteraction, playbackServ
 
 async function handleLeave(interaction: ChatInputCommandInteraction, playbackService: PlaybackService) {
   ensureGuildInteraction(interaction);
+  logInfo("interaction", "leave requested", {
+    guildId: interaction.guildId
+  });
   await playbackService.leave(interaction.guildId);
 
   await interaction.editReply({
@@ -133,6 +161,13 @@ async function replyWithError(interaction: ChatInputCommandInteraction, error: u
       : error instanceof Error
         ? error.message
         : "Unexpected error";
+
+  logError("interaction", "command failed", {
+    command: interaction.commandName,
+    guildId: interaction.guildId,
+    message,
+    error: error instanceof Error ? error.stack ?? error.message : String(error)
+  });
 
   if (interaction.deferred || interaction.replied) {
     if (interaction.deferred && !interaction.replied) {

@@ -1,18 +1,16 @@
 import {
   AudioPlayerStatus,
   NoSubscriberBehavior,
-  StreamType,
   VoiceConnectionStatus,
   createAudioPlayer,
-  createAudioResource,
   entersState,
   joinVoiceChannel,
   type AudioPlayer,
   type VoiceConnection
 } from "@discordjs/voice";
-import ffmpegPath from "ffmpeg-static";
-import { FFmpeg } from "prism-media";
 import { recoverOrDestroyConnection } from "./connectionRecovery.js";
+import { createLocalFileAudioResource } from "./audioResourceFactory.js";
+import { logError, logInfo } from "../logging.js";
 import type { JoinVoiceRequest, VoiceGateway } from "./voiceGateway.js";
 
 interface VoiceSession {
@@ -30,7 +28,7 @@ interface DiscordVoiceGatewayDependencies {
   joinVoiceChannelLike?: typeof joinVoiceChannel;
   createAudioPlayerLike?: typeof createAudioPlayer;
   entersStateLike?: EntersStateLike;
-  createFileResourceLike?: typeof createFileResource;
+  createFileResourceLike?: typeof createLocalFileAudioResource;
 }
 
 export class DiscordVoiceGateway implements VoiceGateway {
@@ -38,13 +36,13 @@ export class DiscordVoiceGateway implements VoiceGateway {
   private readonly joinVoiceChannelLike: typeof joinVoiceChannel;
   private readonly createAudioPlayerLike: typeof createAudioPlayer;
   private readonly entersStateLike: EntersStateLike;
-  private readonly createFileResourceLike: typeof createFileResource;
+  private readonly createFileResourceLike: typeof createLocalFileAudioResource;
 
   constructor(dependencies: DiscordVoiceGatewayDependencies = {}) {
     this.joinVoiceChannelLike = dependencies.joinVoiceChannelLike ?? joinVoiceChannel;
     this.createAudioPlayerLike = dependencies.createAudioPlayerLike ?? createAudioPlayer;
     this.entersStateLike = dependencies.entersStateLike ?? (entersState as EntersStateLike);
-    this.createFileResourceLike = dependencies.createFileResourceLike ?? createFileResource;
+    this.createFileResourceLike = dependencies.createFileResourceLike ?? createLocalFileAudioResource;
   }
 
   hasSession(guildId: string): boolean {
@@ -53,6 +51,11 @@ export class DiscordVoiceGateway implements VoiceGateway {
 
   async join(request: JoinVoiceRequest): Promise<void> {
     await this.leave(request.guildId);
+
+    logInfo("voice", "creating voice connection", {
+      guildId: request.guildId,
+      channelId: request.channelId
+    });
 
     const connection = this.joinVoiceChannelLike({
       guildId: request.guildId,
@@ -69,18 +72,52 @@ export class DiscordVoiceGateway implements VoiceGateway {
 
     connection.subscribe(player);
     this.sessions.set(request.guildId, { connection, player });
+    logInfo("voice", "session registered", {
+      guildId: request.guildId,
+      sessionCount: this.sessions.size
+    });
+    connection.on("stateChange", (oldState, newState) => {
+      logInfo("voice", "connection state changed", {
+        guildId: request.guildId,
+        from: oldState.status,
+        to: newState.status
+      });
+    });
     connection.on(VoiceConnectionStatus.Destroyed, () => {
+      logInfo("voice", "connection destroyed", {
+        guildId: request.guildId
+      });
       this.sessions.delete(request.guildId);
     });
     connection.on(VoiceConnectionStatus.Disconnected, () => {
+      logInfo("voice", "connection disconnected; attempting recovery", {
+        guildId: request.guildId
+      });
       void recoverOrDestroyConnection(connection, request.guildId, (guildId) => {
+        logError("voice", "connection permanently disconnected", {
+          guildId
+        });
         this.sessions.delete(guildId);
       });
     });
     player.on("error", (error) => {
-      console.error("Audio player error", error);
+      logError("voice", "audio player error", {
+        guildId: request.guildId,
+        message: error.message,
+        error: error.stack ?? error.message
+      });
+    });
+    player.on("stateChange", (oldState, newState) => {
+      logInfo("voice", "player state changed", {
+        guildId: request.guildId,
+        from: oldState.status,
+        to: newState.status
+      });
     });
     player.on(AudioPlayerStatus.Idle, () => {
+      logInfo("voice", "player became idle", {
+        guildId: request.guildId
+      });
       player.stop(true);
     });
   }
@@ -91,54 +128,57 @@ export class DiscordVoiceGateway implements VoiceGateway {
       throw new Error(`Voice session for guild "${guildId}" was not found.`);
     }
 
-    await this.entersStateLike(session.connection, VoiceConnectionStatus.Ready, 20_000);
-    session.player.play(this.createFileResourceLike(filePath));
-    await this.entersStateLike(session.player, AudioPlayerStatus.Playing, 10_000);
+    try {
+      logInfo("voice", "waiting for connection ready", {
+        guildId,
+        filePath
+      });
+      await this.entersStateLike(session.connection, VoiceConnectionStatus.Ready, 20_000);
+      logInfo("voice", "connection ready; creating audio resource", {
+        guildId,
+        filePath
+      });
+      session.player.play(this.createFileResourceLike(filePath));
+      logInfo("voice", "audio resource queued; waiting for player", {
+        guildId,
+        filePath
+      });
+      await this.entersStateLike(session.player, AudioPlayerStatus.Playing, 10_000);
+      logInfo("voice", "playback started", {
+        guildId,
+        filePath
+      });
+    } catch (error) {
+      logError("voice", "playback start failed", {
+        guildId,
+        filePath,
+        error: error instanceof Error ? error.stack ?? error.message : String(error)
+      });
+      throw new Error("Playback failed. Check that ffmpeg can read the file and that the format is supported.");
+    }
   }
 
   async stop(guildId: string): Promise<void> {
     const session = this.sessions.get(guildId);
     if (!session) {
+      logInfo("voice", "stop ignored; no session", { guildId });
       return;
     }
 
+    logInfo("voice", "stopping playback", { guildId });
     session.player.stop(true);
   }
 
   async leave(guildId: string): Promise<void> {
     const session = this.sessions.get(guildId);
     if (!session) {
+      logInfo("voice", "leave ignored; no session", { guildId });
       return;
     }
 
+    logInfo("voice", "destroying voice session", { guildId });
     session.player.stop(true);
     session.connection.destroy();
     this.sessions.delete(guildId);
   }
-}
-
-function createFileResource(filePath: string) {
-  if (!ffmpegPath) {
-    throw new Error("ffmpeg-static did not resolve to a binary path.");
-  }
-
-  const transcoder = new FFmpeg({
-    args: [
-      "-hide_banner",
-      "-loglevel",
-      "panic",
-      "-i",
-      filePath,
-      "-f",
-      "s16le",
-      "-ar",
-      "48000",
-      "-ac",
-      "2",
-      "pipe:1"
-    ],
-    shell: false
-  });
-
-  return createAudioResource(transcoder, { inputType: StreamType.Raw });
 }
