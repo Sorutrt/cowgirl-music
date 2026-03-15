@@ -17,18 +17,23 @@ export function createInteractionHandler(playbackService: PlaybackService) {
     try {
       switch (interaction.commandName) {
         case "join":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handleJoin(interaction, playbackService);
           return;
         case "list":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handleList(interaction, playbackService);
           return;
         case "play":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handlePlay(interaction, playbackService);
           return;
         case "stop":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handleStop(interaction, playbackService);
           return;
         case "leave":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handleLeave(interaction, playbackService);
           return;
         default:
@@ -55,9 +60,8 @@ async function handleJoin(interaction: ChatInputCommandInteraction, playbackServ
     adapterCreator: interaction.guild.voiceAdapterCreator
   });
 
-  await interaction.reply({
-    content: `Joined ${channel.name}.`,
-    flags: MessageFlags.Ephemeral
+  await interaction.editReply({
+    content: `Joined ${channel.name}.`
   });
 }
 
@@ -68,9 +72,8 @@ async function handleList(interaction: ChatInputCommandInteraction, playbackServ
       ? "No audio files were found in AUDIO_DIR."
       : `Available audio:\n${entries.map((entry) => `- \`${entry.name}\``).join("\n")}`;
 
-  await interaction.reply({
-    content,
-    flags: MessageFlags.Ephemeral
+  await interaction.editReply({
+    content
   });
 }
 
@@ -84,9 +87,8 @@ async function handlePlay(interaction: ChatInputCommandInteraction, playbackServ
     audioName
   });
 
-  await interaction.reply({
-    content: `Playing \`${audioName}\`.`,
-    flags: MessageFlags.Ephemeral
+  await interaction.editReply({
+    content: `Playing \`${audioName}\`.`
   });
 }
 
@@ -94,9 +96,8 @@ async function handleStop(interaction: ChatInputCommandInteraction, playbackServ
   ensureGuildInteraction(interaction);
   await playbackService.stop(interaction.guildId);
 
-  await interaction.reply({
-    content: "Stopped playback.",
-    flags: MessageFlags.Ephemeral
+  await interaction.editReply({
+    content: "Stopped playback."
   });
 }
 
@@ -104,9 +105,8 @@ async function handleLeave(interaction: ChatInputCommandInteraction, playbackSer
   ensureGuildInteraction(interaction);
   await playbackService.leave(interaction.guildId);
 
-  await interaction.reply({
-    content: "Disconnected from the voice channel.",
-    flags: MessageFlags.Ephemeral
+  await interaction.editReply({
+    content: "Disconnected from the voice channel."
   });
 }
 
@@ -135,10 +135,12 @@ async function replyWithError(interaction: ChatInputCommandInteraction, error: u
         : "Unexpected error";
 
   if (interaction.deferred || interaction.replied) {
-    await interaction.followUp({
-      content: message,
-      flags: MessageFlags.Ephemeral
-    });
+    if (interaction.deferred && !interaction.replied) {
+      await interaction.editReply({ content: message });
+      return;
+    }
+
+    await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
     return;
   }
 
