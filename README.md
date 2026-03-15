@@ -6,8 +6,26 @@ TypeScript と Bun で作る、ローカル音声ファイル再生用の Discor
 
 1. `mise install` で実行環境を入れる。
 2. `mise exec bun -- bun install` で依存を入れる。
-3. `.env.example` を `.env` にコピーして Discord の値を設定する。
-4. `AUDIO_DIR` にローカル音声ファイルを置いたフォルダのパスを設定する。
+3. Discord Developer Portal で Bot を作成し、`TOKEN` を発行する。
+4. `.env.example` を `.env` にコピーして Discord の値を設定する。
+5. `AUDIO_DIR` にローカル音声ファイルを置いたフォルダのパスを設定する。
+
+## Discord 側の設定
+
+### Developer Portal
+
+1. Discord Developer Portal で Application を作成する。
+2. `Bot` ページで Bot user を作成し、Token を取得する。
+3. `Installation` で `Guild Install` を有効にする。
+4. `OAuth2` の招待設定では少なくとも次を含める。
+   - Scopes: `bot`, `applications.commands`
+   - Bot Permissions: `View Channels`, `Send Messages`, `Connect`, `Speak`
+5. 発行した招待 URL から Bot を対象サーバーへ追加する。
+
+### サーバー側
+
+- Bot を使うサーバーの ID を `DISCORD_GUILD_ID` に設定する。
+- 音声を流したいボイスチャンネルで Bot が接続・発話できる権限を持つことを確認する。
 
 ## コマンド
 
