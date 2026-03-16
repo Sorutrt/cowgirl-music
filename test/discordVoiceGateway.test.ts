@@ -65,4 +65,41 @@ describe("DiscordVoiceGateway", () => {
       10_000
     );
   });
+
+  test("notifies playback finished listeners when the player becomes idle", async () => {
+    let idleHandler: (() => Promise<void>) | undefined;
+    const player = {
+      on: mock((event: string, listener: () => Promise<void>) => {
+        if (event === AudioPlayerStatus.Idle) {
+          idleHandler = listener;
+        }
+      }),
+      stop: mock(() => undefined),
+      play: mock(() => undefined)
+    };
+    const connection = {
+      subscribe: mock(() => undefined),
+      on: mock(() => undefined)
+    };
+    const gateway = new DiscordVoiceGateway({
+      joinVoiceChannelLike: () => connection as never,
+      createAudioPlayerLike: () => player as never,
+      entersStateLike: async () => undefined,
+      createFileResourceLike: () => ({}) as never
+    });
+    const listener = mock(async () => undefined);
+
+    gateway.onPlaybackFinished(listener);
+    await gateway.join({
+      guildId: "guild",
+      channelId: "voice",
+      adapterCreator: Symbol("adapter") as never
+    });
+
+    expect(idleHandler).toBeDefined();
+
+    await idleHandler?.();
+
+    expect(listener).toHaveBeenCalledWith("guild");
+  });
 });

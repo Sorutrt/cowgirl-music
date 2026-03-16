@@ -36,6 +36,14 @@ export function createInteractionHandler(playbackService: PlaybackService) {
           await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handlePlay(interaction, playbackService);
           return;
+        case "queue":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+          await handleQueue(interaction, playbackService);
+          return;
+        case "skip":
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+          await handleSkip(interaction, playbackService);
+          return;
         case "stop":
           await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await handleStop(interaction, playbackService);
@@ -103,14 +111,43 @@ async function handlePlay(interaction: ChatInputCommandInteraction, playbackServ
     audioName
   });
 
-  await playbackService.play({
+  const result = await playbackService.play({
     guildId: interaction.guildId,
     requestedByChannelId: interaction.channelId,
     audioName
   });
 
   await interaction.editReply({
-    content: `Playing \`${audioName}\`.`
+    content: result.startedImmediately
+      ? `Playing \`${result.audio.name}\`.`
+      : `Queued \`${result.audio.name}\` at position ${result.queuePosition}.`
+  });
+}
+
+async function handleQueue(interaction: ChatInputCommandInteraction, playbackService: PlaybackService) {
+  ensureGuildInteraction(interaction);
+
+  logInfo("interaction", "queue requested", {
+    guildId: interaction.guildId
+  });
+
+  const queue = playbackService.getQueue(interaction.guildId);
+  await interaction.editReply({
+    content: formatQueue(queue)
+  });
+}
+
+async function handleSkip(interaction: ChatInputCommandInteraction, playbackService: PlaybackService) {
+  ensureGuildInteraction(interaction);
+
+  logInfo("interaction", "skip requested", {
+    guildId: interaction.guildId
+  });
+
+  await playbackService.skip(interaction.guildId);
+
+  await interaction.editReply({
+    content: "Skipped the current track."
   });
 }
 
@@ -183,4 +220,26 @@ async function replyWithError(interaction: ChatInputCommandInteraction, error: u
     content: message,
     flags: MessageFlags.Ephemeral
   });
+}
+
+function formatQueue(queue: ReturnType<PlaybackService["getQueue"]>): string {
+  if (!queue.current && queue.pending.length === 0) {
+    return "The queue is empty.";
+  }
+
+  const lines: string[] = [];
+
+  if (queue.current) {
+    lines.push(`Current: \`${queue.current.name}\``);
+  }
+
+  lines.push("Up next:");
+
+  if (queue.pending.length === 0) {
+    lines.push("(nothing)");
+    return lines.join("\n");
+  }
+
+  lines.push(...queue.pending.map((entry, index) => `${index + 1}. \`${entry.name}\``));
+  return lines.join("\n");
 }

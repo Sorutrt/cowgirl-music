@@ -13,7 +13,7 @@ export function buildCommands(): RESTPostAPIChatInputApplicationCommandsJSONBody
       .toJSON(),
     new SlashCommandBuilder()
       .setName("play")
-      .setDescription("Play a local audio track by name.")
+      .setDescription("Play now or queue a local audio track by name.")
       .addStringOption((option) =>
         option
           .setName("name")
@@ -22,8 +22,16 @@ export function buildCommands(): RESTPostAPIChatInputApplicationCommandsJSONBody
       )
       .toJSON(),
     new SlashCommandBuilder()
+      .setName("queue")
+      .setDescription("Show the current track and queued tracks.")
+      .toJSON(),
+    new SlashCommandBuilder()
+      .setName("skip")
+      .setDescription("Skip the current track.")
+      .toJSON(),
+    new SlashCommandBuilder()
       .setName("stop")
-      .setDescription("Stop the current track.")
+      .setDescription("Stop playback and clear the queue.")
       .toJSON(),
     new SlashCommandBuilder()
       .setName("leave")

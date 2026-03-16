@@ -11,7 +11,11 @@ import {
 import { recoverOrDestroyConnection } from "./connectionRecovery.js";
 import { createLocalFileAudioResource } from "./audioResourceFactory.js";
 import { logError, logInfo } from "../logging.js";
-import type { JoinVoiceRequest, VoiceGateway } from "./voiceGateway.js";
+import type {
+  JoinVoiceRequest,
+  PlaybackFinishedListener,
+  VoiceGateway
+} from "./voiceGateway.js";
 
 interface VoiceSession {
   connection: VoiceConnection;
@@ -32,6 +36,7 @@ interface DiscordVoiceGatewayDependencies {
 }
 
 export class DiscordVoiceGateway implements VoiceGateway {
+  private readonly playbackFinishedListeners = new Set<PlaybackFinishedListener>();
   private readonly sessions = new Map<string, VoiceSession>();
   private readonly joinVoiceChannelLike: typeof joinVoiceChannel;
   private readonly createAudioPlayerLike: typeof createAudioPlayer;
@@ -47,6 +52,14 @@ export class DiscordVoiceGateway implements VoiceGateway {
 
   hasSession(guildId: string): boolean {
     return this.sessions.has(guildId);
+  }
+
+  onPlaybackFinished(listener: PlaybackFinishedListener): () => void {
+    this.playbackFinishedListeners.add(listener);
+
+    return () => {
+      this.playbackFinishedListeners.delete(listener);
+    };
   }
 
   async join(request: JoinVoiceRequest): Promise<void> {
@@ -114,11 +127,11 @@ export class DiscordVoiceGateway implements VoiceGateway {
         to: newState.status
       });
     });
-    player.on(AudioPlayerStatus.Idle, () => {
+    player.on(AudioPlayerStatus.Idle, async () => {
       logInfo("voice", "player became idle", {
         guildId: request.guildId
       });
-      player.stop(true);
+      await this.notifyPlaybackFinished(request.guildId);
     });
   }
 
@@ -180,5 +193,18 @@ export class DiscordVoiceGateway implements VoiceGateway {
     session.player.stop(true);
     session.connection.destroy();
     this.sessions.delete(guildId);
+  }
+
+  private async notifyPlaybackFinished(guildId: string): Promise<void> {
+    for (const listener of this.playbackFinishedListeners) {
+      try {
+        await listener(guildId);
+      } catch (error) {
+        logError("voice", "playback finished listener failed", {
+          guildId,
+          error: error instanceof Error ? error.stack ?? error.message : String(error)
+        });
+      }
+    }
   }
 }
