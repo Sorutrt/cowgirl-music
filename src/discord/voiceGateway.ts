@@ -10,6 +10,7 @@ export type PlaybackFinishedListener = (guildId: string) => void | Promise<void>
 
 export interface VoiceGateway {
   hasSession(guildId: string): boolean;
+  getSessionChannelId(guildId: string): string | null;
   join(request: JoinVoiceRequest): Promise<void>;
   onPlaybackFinished(listener: PlaybackFinishedListener): () => void;
   play(guildId: string, filePath: string): Promise<void>;

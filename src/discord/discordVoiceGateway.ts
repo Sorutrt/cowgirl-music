@@ -18,6 +18,7 @@ import type {
 } from "./voiceGateway.js";
 
 interface VoiceSession {
+  channelId: string;
   connection: VoiceConnection;
   player: AudioPlayer;
 }
@@ -54,6 +55,10 @@ export class DiscordVoiceGateway implements VoiceGateway {
     return this.sessions.has(guildId);
   }
 
+  getSessionChannelId(guildId: string): string | null {
+    return this.sessions.get(guildId)?.channelId ?? null;
+  }
+
   onPlaybackFinished(listener: PlaybackFinishedListener): () => void {
     this.playbackFinishedListeners.add(listener);
 
@@ -84,7 +89,11 @@ export class DiscordVoiceGateway implements VoiceGateway {
     });
 
     connection.subscribe(player);
-    this.sessions.set(request.guildId, { connection, player });
+    this.sessions.set(request.guildId, {
+      channelId: request.channelId,
+      connection,
+      player
+    });
     logInfo("voice", "session registered", {
       guildId: request.guildId,
       sessionCount: this.sessions.size

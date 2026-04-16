@@ -26,6 +26,7 @@ describe("DiscordVoiceGateway", () => {
     });
 
     expect(gateway.hasSession("guild")).toBe(true);
+    expect(gateway.getSessionChannelId("guild")).toBe("voice");
     expect(subscribe).toHaveBeenCalledWith(player);
   });
 

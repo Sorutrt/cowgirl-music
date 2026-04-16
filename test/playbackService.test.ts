@@ -35,6 +35,7 @@ function createGateway(overrides?: Partial<VoiceGateway>): GatewayMock {
 
   return {
     hasSession: () => true,
+    getSessionChannelId: () => "voice",
     join: async () => undefined,
     play: async () => undefined,
     stop: async () => undefined,
