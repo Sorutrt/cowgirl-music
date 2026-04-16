@@ -1,6 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 import { ChannelType, MessageFlags } from "discord.js";
-import { createInteractionHandler } from "../src/discord/commandHandler.js";
+import {
+  AUDIO_SELECT_CUSTOM_ID,
+  createInteractionHandler
+} from "../src/discord/commandHandler.js";
 
 function createPlaybackService(overrides: Record<string, unknown> = {}) {
   return {
@@ -61,6 +64,42 @@ function createInteraction(commandName: string, overrides: Record<string, unknow
       getString: () => "greeting"
     },
     isChatInputCommand: () => true,
+    isStringSelectMenu: () => false,
+    inGuild: () => true,
+    inCachedGuild: () => true,
+    deferReply: async (options: { flags: MessageFlags }) => {
+      events.push(`defer:${options.flags}`);
+      interaction.deferred = true;
+    },
+    editReply: async (options: { content: string }) => {
+      events.push(`edit:${options.content}`);
+      interaction.replied = true;
+    },
+    followUp: async (options: { content: string }) => {
+      events.push(`follow:${options.content}`);
+    },
+    reply: async (options: { content: string }) => {
+      events.push(`reply:${options.content}`);
+      interaction.replied = true;
+    },
+    ...overrides
+  };
+
+  return { events, interaction };
+}
+
+function createSelectMenuInteraction(values: string[], overrides: Record<string, unknown> = {}) {
+  const events: string[] = [];
+  const interaction = {
+    customId: AUDIO_SELECT_CUSTOM_ID,
+    values,
+    deferred: false,
+    replied: false,
+    guildId: "guild",
+    channelId: "text",
+    user: { id: "user" },
+    isChatInputCommand: () => false,
+    isStringSelectMenu: () => true,
     inGuild: () => true,
     inCachedGuild: () => true,
     deferReply: async (options: { flags: MessageFlags }) => {
@@ -130,6 +169,7 @@ describe("createInteractionHandler", () => {
       },
       user: { id: "user" },
       isChatInputCommand: () => true,
+      isStringSelectMenu: () => false,
       inGuild: () => true,
       inCachedGuild: () => true,
       deferReply: async (options: { flags: MessageFlags }) => {
@@ -208,6 +248,92 @@ describe("createInteractionHandler", () => {
     expect(events).toEqual([
       `defer:${MessageFlags.Ephemeral}`,
       "edit:Playing `greeting`."
+    ]);
+  });
+
+  test("shows a dropdown menu when audio entries are available", async () => {
+    const replies: Array<{ content: string; components?: unknown[] }> = [];
+    const handler = createInteractionHandler(
+      createPlaybackService({
+        listAudio: async () => [
+          {
+            name: "greeting",
+            path: "C:\\audio\\greeting.mp3"
+          },
+          {
+            name: "nested/alert",
+            path: "C:\\audio\\nested\\alert.wav"
+          }
+        ]
+      }) as never
+    );
+    const { events, interaction } = createInteraction("list", {
+      editReply: async (options: { content: string; components?: unknown[] }) => {
+        replies.push(options);
+        events.push(`edit:${options.content}`);
+        interaction.replied = true;
+      }
+    });
+
+    await handler(interaction as never);
+
+    expect(events).toEqual([
+      `defer:${MessageFlags.Ephemeral}`,
+      "edit:Choose audio to play."
+    ]);
+    expect(replies).toHaveLength(1);
+
+    const reply = replies[0]!;
+    const row = (reply.components ?? [])[0]!;
+    const rowJson = (row as { toJSON: () => { components: unknown[] } }).toJSON();
+    const menu = (rowJson.components as Array<{
+      custom_id: string;
+      options: Array<{ label: string; value: string }>;
+      placeholder: string;
+    }>)[0]!;
+
+    expect(menu).toMatchObject({
+      custom_id: AUDIO_SELECT_CUSTOM_ID,
+      placeholder: "Select audio"
+    });
+    expect(menu.options).toEqual([
+      {
+        label: "greeting",
+        value: "greeting"
+      },
+      {
+        label: "nested/alert",
+        value: "nested/alert"
+      }
+    ]);
+  });
+
+  test("plays the selected dropdown audio", async () => {
+    const play = mock(async ({ audioName }: { audioName: string }) => ({
+      audio: {
+        name: audioName,
+        path: `C:\\audio\\${audioName}.mp3`
+      },
+      queuePosition: null,
+      startedImmediately: true
+    }));
+    const handler = createInteractionHandler(
+      createPlaybackService({
+        play
+      }) as never
+    );
+    const { events, interaction } = createSelectMenuInteraction(["nested/alert"]);
+
+    await handler(interaction as never);
+
+    expect(play).toHaveBeenCalledWith({
+      guildId: "guild",
+      requestedByChannelId: "text",
+      audioName: "nested/alert"
+    });
+    expect(events).toEqual([
+      `defer:${MessageFlags.Ephemeral}`,
+      "edit:Playing `nested/alert`."
     ]);
   });
 

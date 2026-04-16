@@ -1,19 +1,50 @@
 import {
+  ActionRowBuilder,
   ChannelType,
   type Guild,
   GuildMember,
   MessageFlags,
+  StringSelectMenuBuilder,
   type ChatInputCommandInteraction,
-  type Interaction
+  type Interaction,
+  type StringSelectMenuInteraction
 } from "discord.js";
 import type { PlaybackService } from "../application/playbackService.js";
 import { UserFacingError } from "../application/errors.js";
+import type { AudioEntry } from "../audio/audioCatalog.js";
 import { logError, logInfo } from "../logging.js";
 
 type GuildCommandInteraction = ChatInputCommandInteraction<"cached" | "raw">;
+type GuildSelectMenuInteraction = StringSelectMenuInteraction<"cached" | "raw">;
+type PlaybackInteraction = GuildCommandInteraction | GuildSelectMenuInteraction;
+
+export const AUDIO_SELECT_CUSTOM_ID = "audio-select";
+const MAX_SELECT_OPTIONS = 25;
 
 export function createInteractionHandler(playbackService: PlaybackService) {
   return async (interaction: Interaction): Promise<void> => {
+    if (interaction.isStringSelectMenu()) {
+      if (interaction.customId !== AUDIO_SELECT_CUSTOM_ID) {
+        return;
+      }
+
+      logInfo("interaction", "received audio select menu", {
+        customId: interaction.customId,
+        guildId: interaction.guildId,
+        channelId: interaction.channelId,
+        userId: interaction.user.id
+      });
+
+      try {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        await handleAudioSelect(interaction, playbackService);
+      } catch (error) {
+        await replyWithError(interaction, error);
+      }
+
+      return;
+    }
+
     if (!interaction.isChatInputCommand()) {
       return;
     }
@@ -96,13 +127,17 @@ async function handleList(interaction: ChatInputCommandInteraction, playbackServ
     guildId: interaction.guildId
   });
   const entries = await playbackService.listAudio();
-  const content =
-    entries.length === 0
-      ? "No audio files were found in AUDIO_DIR."
-      : `Available audio:\n${entries.map((entry) => `- \`${entry.name}\``).join("\n")}`;
+  if (entries.length === 0) {
+    await interaction.editReply({
+      content: "No audio files were found in AUDIO_DIR.",
+      components: []
+    });
+    return;
+  }
 
   await interaction.editReply({
-    content
+    content: formatAudioSelectMessage(entries.length),
+    components: [buildAudioSelectRow(entries)]
   });
 }
 
@@ -110,6 +145,59 @@ async function handlePlay(interaction: ChatInputCommandInteraction, playbackServ
   ensureGuildInteraction(interaction);
   const audioName = interaction.options.getString("name", true);
 
+  await playAudio(interaction, playbackService, audioName);
+}
+
+async function handleAudioSelect(
+  interaction: StringSelectMenuInteraction,
+  playbackService: PlaybackService
+) {
+  ensureGuildInteraction(interaction);
+  const audioName = interaction.values[0];
+  if (!audioName) {
+    throw new UserFacingError("Select an audio track before playing.");
+  }
+
+  await playAudio(interaction, playbackService, audioName);
+}
+
+function buildAudioSelectRow(entries: readonly AudioEntry[]): ActionRowBuilder<StringSelectMenuBuilder> {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(AUDIO_SELECT_CUSTOM_ID)
+    .setPlaceholder("Select audio")
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(
+      entries.slice(0, MAX_SELECT_OPTIONS).map((entry) => ({
+        label: formatSelectLabel(entry.name),
+        value: entry.name
+      }))
+    );
+
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
+}
+
+function formatAudioSelectMessage(entryCount: number): string {
+  if (entryCount <= MAX_SELECT_OPTIONS) {
+    return "Choose audio to play.";
+  }
+
+  return `Choose audio to play.\nShowing the first ${MAX_SELECT_OPTIONS} of ${entryCount} audio files.`;
+}
+
+function formatSelectLabel(value: string): string {
+  if (value.length <= 100) {
+    return value;
+  }
+
+  return `${value.slice(0, 97)}...`;
+}
+
+async function playAudio(
+  interaction: PlaybackInteraction,
+  playbackService: PlaybackService,
+  audioName: string
+) {
   logInfo("interaction", "play requested", {
     guildId: interaction.guildId,
     audioName
@@ -181,7 +269,13 @@ async function handleLeave(interaction: ChatInputCommandInteraction, playbackSer
 
 function ensureGuildInteraction(
   interaction: ChatInputCommandInteraction
-): asserts interaction is GuildCommandInteraction {
+): asserts interaction is GuildCommandInteraction;
+function ensureGuildInteraction(
+  interaction: StringSelectMenuInteraction
+): asserts interaction is GuildSelectMenuInteraction;
+function ensureGuildInteraction(
+  interaction: ChatInputCommandInteraction | StringSelectMenuInteraction
+): void {
   if (!interaction.inGuild()) {
     throw new UserFacingError("This command can only be used in a server.");
   }
@@ -202,16 +296,22 @@ async function resolveMember(
   return guild.members.fetch(interaction.user.id);
 }
 
-async function replyWithError(interaction: ChatInputCommandInteraction, error: unknown): Promise<void> {
+async function replyWithError(
+  interaction: ChatInputCommandInteraction | StringSelectMenuInteraction,
+  error: unknown
+): Promise<void> {
   const message =
     error instanceof UserFacingError
       ? error.message
       : error instanceof Error
         ? error.message
         : "Unexpected error";
+  const interactionName = interaction.isChatInputCommand()
+    ? interaction.commandName
+    : interaction.customId;
 
   logError("interaction", "command failed", {
-    command: interaction.commandName,
+    command: interactionName,
     guildId: interaction.guildId,
     message,
     error: error instanceof Error ? error.stack ?? error.message : String(error)
