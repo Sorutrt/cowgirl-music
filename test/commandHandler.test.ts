@@ -61,6 +61,7 @@ function createInteraction(commandName: string, overrides: Record<string, unknow
       getString: () => "greeting"
     },
     isChatInputCommand: () => true,
+    inGuild: () => true,
     inCachedGuild: () => true,
     deferReply: async (options: { flags: MessageFlags }) => {
       events.push(`defer:${options.flags}`);
@@ -129,6 +130,7 @@ describe("createInteractionHandler", () => {
       },
       user: { id: "user" },
       isChatInputCommand: () => true,
+      inGuild: () => true,
       inCachedGuild: () => true,
       deferReply: async (options: { flags: MessageFlags }) => {
         events.push(`defer:${options.flags}`);
@@ -145,6 +147,55 @@ describe("createInteractionHandler", () => {
       `defer:${MessageFlags.Ephemeral}`,
       "join",
       "edit"
+    ]);
+  });
+
+  test("fetches the guild when join is received from an uncached guild", async () => {
+    const adapterCreator = Symbol("adapter");
+    const fetchedGuild = {
+      voiceAdapterCreator: adapterCreator,
+      members: {
+        fetch: mock(async () => ({
+          voice: {
+            channel: {
+              id: "voice",
+              name: "General",
+              type: ChannelType.GuildVoice
+            }
+          }
+        }))
+      }
+    };
+    const fetchGuild = mock(async () => fetchedGuild);
+    const join = mock(async () => undefined);
+    const handler = createInteractionHandler(
+      createPlaybackService({
+        join
+      }) as never
+    );
+    const { events, interaction } = createInteraction("join", {
+      client: {
+        guilds: {
+          fetch: fetchGuild
+        }
+      },
+      guild: null,
+      member: {},
+      inCachedGuild: () => false
+    });
+
+    await handler(interaction as never);
+
+    expect(fetchGuild).toHaveBeenCalledWith("guild");
+    expect(fetchedGuild.members.fetch).toHaveBeenCalledWith("user");
+    expect(join).toHaveBeenCalledWith({
+      guildId: "guild",
+      channelId: "voice",
+      adapterCreator
+    });
+    expect(events).toEqual([
+      `defer:${MessageFlags.Ephemeral}`,
+      "edit:Joined General."
     ]);
   });
 

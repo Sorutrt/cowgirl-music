@@ -1,5 +1,6 @@
 import {
   ChannelType,
+  type Guild,
   GuildMember,
   MessageFlags,
   type ChatInputCommandInteraction,
@@ -8,6 +9,8 @@ import {
 import type { PlaybackService } from "../application/playbackService.js";
 import { UserFacingError } from "../application/errors.js";
 import { logError, logInfo } from "../logging.js";
+
+type GuildCommandInteraction = ChatInputCommandInteraction<"cached" | "raw">;
 
 export function createInteractionHandler(playbackService: PlaybackService) {
   return async (interaction: Interaction): Promise<void> => {
@@ -63,7 +66,8 @@ export function createInteractionHandler(playbackService: PlaybackService) {
 
 async function handleJoin(interaction: ChatInputCommandInteraction, playbackService: PlaybackService) {
   ensureGuildInteraction(interaction);
-  const member = await resolveMember(interaction);
+  const guild = await resolveGuild(interaction);
+  const member = await resolveMember(interaction, guild);
   const channel = member.voice.channel;
 
   if (!channel || channel.type !== ChannelType.GuildVoice) {
@@ -79,7 +83,7 @@ async function handleJoin(interaction: ChatInputCommandInteraction, playbackServ
   await playbackService.join({
     guildId: interaction.guildId,
     channelId: channel.id,
-    adapterCreator: interaction.guild.voiceAdapterCreator
+    adapterCreator: guild.voiceAdapterCreator
   });
 
   await interaction.editReply({
@@ -177,18 +181,25 @@ async function handleLeave(interaction: ChatInputCommandInteraction, playbackSer
 
 function ensureGuildInteraction(
   interaction: ChatInputCommandInteraction
-): asserts interaction is ChatInputCommandInteraction<"cached"> {
-  if (!interaction.inCachedGuild()) {
+): asserts interaction is GuildCommandInteraction {
+  if (!interaction.inGuild()) {
     throw new UserFacingError("This command can only be used in a server.");
   }
 }
 
-async function resolveMember(interaction: ChatInputCommandInteraction<"cached">): Promise<GuildMember> {
+async function resolveGuild(interaction: GuildCommandInteraction): Promise<Guild> {
+  return interaction.guild ?? interaction.client.guilds.fetch(interaction.guildId);
+}
+
+async function resolveMember(
+  interaction: GuildCommandInteraction,
+  guild: Guild
+): Promise<GuildMember> {
   if (interaction.member instanceof GuildMember) {
     return interaction.member;
   }
 
-  return interaction.guild.members.fetch(interaction.user.id);
+  return guild.members.fetch(interaction.user.id);
 }
 
 async function replyWithError(interaction: ChatInputCommandInteraction, error: unknown): Promise<void> {
