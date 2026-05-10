@@ -1,16 +1,20 @@
 import "dotenv/config";
-import { REST, Routes } from "discord.js";
+import { REST } from "discord.js";
 import { resolveBotConfig } from "./config.js";
 import { buildCommands } from "./discord/commands.js";
+import { registerGuildCommands } from "./discord/registerGuildCommands.js";
 
 const config = resolveBotConfig();
 const rest = new REST().setToken(config.token);
+const commands = buildCommands();
 
-await rest.put(
-  Routes.applicationGuildCommands(config.clientId, config.guildId),
-  {
-    body: buildCommands()
-  }
+await registerGuildCommands({
+  rest,
+  clientId: config.clientId,
+  guildIds: config.guildIds,
+  commands
+});
+
+console.log(
+  `Registered commands for ${config.guildIds.length} guild(s): ${config.guildIds.join(", ")}`
 );
-
-console.log(`Registered commands for guild ${config.guildId}`);

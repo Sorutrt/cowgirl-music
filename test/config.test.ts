@@ -6,16 +6,27 @@ describe("resolveBotConfig", () => {
     const config = resolveBotConfig({
       DISCORD_TOKEN: "token",
       DISCORD_CLIENT_ID: "client",
-      DISCORD_GUILD_ID: "guild",
+      DISCORD_GUILD_IDS: "guild-a, guild-b",
       AUDIO_DIR: "C:\\audio"
     });
 
     expect(config).toEqual({
       token: "token",
       clientId: "client",
-      guildId: "guild",
+      guildIds: ["guild-a", "guild-b"],
       audioDir: "C:\\audio"
     });
+  });
+
+  test("supports the legacy single guild env value", () => {
+    const config = resolveBotConfig({
+      DISCORD_TOKEN: "token",
+      DISCORD_CLIENT_ID: "client",
+      DISCORD_GUILD_ID: "guild",
+      AUDIO_DIR: "C:\\audio"
+    });
+
+    expect(config.guildIds).toEqual(["guild"]);
   });
 
   test("throws when required env values are missing", () => {
@@ -23,9 +34,11 @@ describe("resolveBotConfig", () => {
       resolveBotConfig({
         DISCORD_TOKEN: "token",
         DISCORD_CLIENT_ID: "",
-        DISCORD_GUILD_ID: "guild",
+        DISCORD_GUILD_IDS: "",
         AUDIO_DIR: ""
       })
-    ).toThrow("Missing required environment variables: DISCORD_CLIENT_ID, AUDIO_DIR");
+    ).toThrow(
+      "Missing required environment variables: DISCORD_CLIENT_ID, DISCORD_GUILD_IDS, AUDIO_DIR"
+    );
   });
 });
