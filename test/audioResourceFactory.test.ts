@@ -23,7 +23,14 @@ describe("createLocalFileAudioResource", () => {
 
     expect(spawnLike).toHaveBeenCalledWith(
       "C:\\ffmpeg\\ffmpeg.exe",
-      expect.arrayContaining(["-i", "C:\\audio\\greeting.mp3", "-acodec", "libopus"]),
+      expect.arrayContaining([
+        "-i",
+        "C:\\audio\\greeting.mp3",
+        "-af",
+        "loudnorm=I=-16:LRA=11:TP=-1.5",
+        "-acodec",
+        "libopus"
+      ]),
       { windowsHide: true }
     );
     expect(createAudioResourceLike).toHaveBeenCalledWith(stdout, {

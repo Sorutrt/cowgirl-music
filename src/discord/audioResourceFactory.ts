@@ -83,6 +83,8 @@ function buildFfmpegArgs(filePath: string): string[] {
     "0",
     "-i",
     filePath,
+    "-af",
+    "loudnorm=I=-16:LRA=11:TP=-1.5",
     "-acodec",
     "libopus",
     "-f",
